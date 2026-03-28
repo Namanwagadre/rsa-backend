@@ -1,4 +1,4 @@
-const User = require('../models/User');
+const User = require('../models/UserModel');
 
 // 1. Mechanic ki live location update karne ki API
 exports.updateLocation = async (req, res) => {
