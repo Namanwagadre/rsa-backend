@@ -27,6 +27,7 @@ app.use('/api/mechanics', require('./routes/mechanicRoutes'));
 
 
 // MongoDB Connection
+
 const connectDB = async () => {
   try {
     const conn = await mongoose.connect(process.env.MONGO_URI);

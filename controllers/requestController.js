@@ -28,36 +28,39 @@ exports.createRequest = async (req, res) => {
   }
 };
 
-// Nayi API: Mechanic dwara request accept karna
+// Mechanic dwara request accept karna
 exports.acceptRequest = async (req, res) => {
   try {
     const { requestId } = req.body;
+    const mechanicId = req.user.userId; // Jo mechanic logged in hai
 
-    // Security check: Sirf mechanic hi request accept kar sakta hai
-    if (req.user.role !== 'mechanic') {
-      return res.status(403).json({ message: "Access denied! Only mechanics can accept requests." });
-    }
+    // Request dhoondo aur usko 'accepted' mark karo, aur mechanic ka naam jod do
+    const request = await ServiceRequest.findByIdAndUpdate(
+      requestId,
+      { status: 'accepted', mechanicId: mechanicId },
+      { new: true }
+    );
 
-    // Database mein us request ko dhundhna
-    const request = await ServiceRequest.findById(requestId);
-
-    if (!request) {
-      return res.status(404).json({ message: "Request not found!" });
-    }
-
-    // Check karna ki request pehle se kisi ne accept toh nahi kar li
-    if (request.status !== 'pending') {
-      return res.status(400).json({ message: "This request is already accepted or cancelled." });
-    }
-
-    // Request ka status aur mechanic ki ID update karna
-    request.status = 'accepted';
-    request.mechanicId = req.user.userId; // Login kiye hue mechanic ki ID
-    
-    await request.save();
+    if (!request) return res.status(404).json({ message: "Request nahi mili" });
 
     res.status(200).json({ message: "Request accepted successfully!", request });
+  } catch (error) {
+    res.status(500).json({ message: "Server Error", error: error.message });
+  }
+};
 
+// Nayi API: Mechanic ko uski khud ki 'Accepted' requests dikhana
+exports.getMyAcceptedRequests = async (req, res) => {
+  try {
+    const mechanicId = req.user.userId;
+
+    // Database mein sirf wahi requests dhoondo jo is mechanic ne accept ki hain
+    const requests = await ServiceRequest.find({ 
+      mechanicId: mechanicId, 
+      status: 'accepted' 
+    }).populate('vehicleId', 'make model licensePlate');
+
+    res.status(200).json({ requests });
   } catch (error) {
     res.status(500).json({ message: "Server Error", error: error.message });
   }
@@ -127,6 +130,79 @@ exports.getMyRequests = async (req, res) => {
       requests
     });
 
+  } catch (error) {
+    res.status(500).json({ message: "Server Error", error: error.message });
+  }
+};
+
+// Nayi API: Mechanic ko saari 'pending' (nayi) requests dikhana
+exports.getPendingRequests = async (req, res) => {
+  try {
+    // Sirf wahi requests lao jinka status 'pending' hai
+    const requests = await ServiceRequest.find({ status: 'pending' })
+      .populate('vehicleId', 'make model licensePlate') // Gaadi ki detail lao
+      .populate('customerId', 'name phoneNumber')       // Customer ki detail lao (agar schema me hai)
+      .sort({ createdAt: -1 });                         // Sabse nayi request sabse upar
+
+    res.status(200).json({ requests });
+  } catch (error) {
+    res.status(500).json({ message: "Server Error", error: error.message });
+  }
+};
+
+// Mechanic dwara kaam poora (Complete) karna
+exports.completeRequest = async (req, res) => {
+  try {
+    const { requestId } = req.body;
+    const mechanicId = req.user.userId;
+
+    // Request dhoondo aur usko 'completed' mark kar do
+    const request = await ServiceRequest.findOneAndUpdate(
+      { _id: requestId, mechanicId: mechanicId }, // Sirf wahi request jo is mechanic ne accept ki thi
+      { status: 'completed' },
+      { new: true }
+    );
+
+    if (!request) return res.status(404).json({ message: "Request nahi mili ya aapke paas access nahi hai" });
+
+    res.status(200).json({ message: "Great Job! Request completed successfully.", request });
+  } catch (error) {
+    res.status(500).json({ message: "Server Error", error: error.message });
+  }
+};
+
+// Customer aur Mechanic dono ki History (Completed jobs) nikalna
+exports.getHistory = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+
+    // Aisi requests dhoondo jiska status 'completed' ho 
+    // AUR jisme customer ya mechanic mein se koi ek current user ho
+    const history = await ServiceRequest.find({
+      status: 'completed',
+      $or: [{ customerId: userId }, { mechanicId: userId }]
+    })
+    .populate('vehicleId', 'make model licensePlate')
+    .sort({ updatedAt: -1 }); // Sabse nayi history sabse upar
+
+    res.status(200).json({ history });
+  } catch (error) {
+    res.status(500).json({ message: "Server Error", error: error.message });
+  }
+};
+
+// Customer ki Live Request Status check karna
+exports.getCustomerActiveRequest = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+
+    // Customer ki wo request dhoondo jo abhi chal rahi hai (pending ya accepted)
+    const request = await ServiceRequest.findOne({
+      customerId: userId,
+      status: { $in: ['pending', 'accepted'] }
+    });
+
+    res.status(200).json({ request });
   } catch (error) {
     res.status(500).json({ message: "Server Error", error: error.message });
   }
